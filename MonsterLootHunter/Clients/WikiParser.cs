@@ -55,11 +55,7 @@ namespace MonsterLootHunter.Clients
 
         private static IEnumerable<LootDrops> GetDutyDrops(HtmlNode node)
         {
-            var dutyHeader = node.QuerySelector("h3").QuerySelector("span#Duties");
-            if (dutyHeader is null || !dutyHeader.InnerText.Contains("dut", StringComparison.OrdinalIgnoreCase))
-                return [];
-
-            var dutyList = node.QuerySelector("ul")?.QuerySelectorAll("li");
+            var dutyList = GetSectionList(node, "Duties");
             var dutyListSanitized = dutyList?.Select(el => el.InnerText).ToList();
             if (dutyListSanitized is null)
                 return [];
@@ -85,18 +81,19 @@ namespace MonsterLootHunter.Clients
             if (dropList is null || dropList.Count == 0)
                 return [];
 
+            var locationIndex = dropList[0].QuerySelectorAll("th").ToList().FindIndex(h => h.InnerText.Trim() == "Location");
             dropList.RemoveAt(0);
 
             var dutyDrops = new ConcurrentBag<LootDrops>();
             Parallel.ForEach(dropList, drops =>
             {
                 var info = drops.QuerySelectorAll("td").ToList();
-                var flagWasParsed = CoordinatesRegex().TryMatches(info.TryGet(nodes => nodes.Last().InnerText), out var flagParsed);
+                var flagWasParsed = CoordinatesRegex().TryMatches(info.TryGet(nodes => nodes[locationIndex].InnerText), out var flagParsed);
 
                 dutyDrops.Add(new LootDrops
                 {
                     MobName = info.TryGet(nodes => nodes[0].InnerText).Replace("\n", ""),
-                    MobLocation = info.TryGet(nodes => nodes.Last().InnerText).Split("(")[0].Replace("\n", "").TrimEnd(),
+                    MobLocation = info.TryGet(nodes => nodes[locationIndex].InnerText).Split("(")[0].Replace("\n", "").TrimEnd(),
                     MobFlag = flagWasParsed ? $"({flagParsed[0]},{flagParsed[1]})" : string.Empty,
                     MobLevel = info.TryGet(nodes => nodes[1].InnerText).Replace("\n", ""),
                 });
@@ -167,12 +164,9 @@ namespace MonsterLootHunter.Clients
 
         private static IEnumerable<LootDrops> GetPossibleTreasureHunts(HtmlNode node)
         {
-            var pageHeaders = node.QuerySelectorAll("h3").ToList();
-            if (pageHeaders.All(hNode => hNode.QuerySelector("span#Treasure_Hunt") is null))
+            var treasureMapList = GetSectionList(node, "Treasure_Hunt");
+            if (treasureMapList is null)
                 return [];
-
-            var treasureHeader = pageHeaders.First(hNode => hNode.QuerySelector("span#Treasure_Hunt") is not null);
-            var treasureMapList = treasureHeader.NextSibling.NextSibling.QuerySelectorAll("li");
 
             return treasureMapList.Select(treasureMap => new LootDrops
             {
@@ -185,13 +179,9 @@ namespace MonsterLootHunter.Clients
 
         private static IEnumerable<LootDrops> GetPossibleDesynthesis(HtmlNode node)
         {
-            var pageHeaders = node.QuerySelectorAll("h3").ToList();
-            if (pageHeaders.All(hNode => hNode.QuerySelector("span#Desynthesis") is null &&
-                                         hNode.QuerySelector("span#_Desynthesis") is null &&
-                                         !hNode.InnerText.Contains("Desynthesis", StringComparison.InvariantCultureIgnoreCase)))
+            var desynthesisList = GetSectionList(node, "Desynthesis", "_Desynthesis");
+            if (desynthesisList is null)
                 return [];
-
-            var desynthesisList = node.QuerySelector("ul").QuerySelectorAll("li");
             return desynthesisList.Select(treasureMap => new LootDrops
             {
                 MobName = "Desynthesis",
@@ -203,14 +193,11 @@ namespace MonsterLootHunter.Clients
 
         private static IEnumerable<LootDrops> GetPossibleGathering(HtmlNode node)
         {
-            var pageHeaders = node.QuerySelectorAll("h3").ToList();
-            if (pageHeaders.All(hNode => hNode.QuerySelector("span#Gathering") is null &&
-                                         hNode.QuerySelector("span#Gathered") is null))
+            var gatherableInfo = NextElement(FindSection(node, "Gathering", "Gathered"));
+            if (gatherableInfo is null)
                 return [];
 
-            var gatherHeader = pageHeaders.First(hNode => hNode.QuerySelector("span#Gathering") is not null ||
-                                                          hNode.QuerySelector("span#Gathered") is not null);
-            var gatherList = gatherHeader.NextSibling.NextSibling.QuerySelectorAll("li").ToList();
+            var gatherList = gatherableInfo.QuerySelectorAll("li").ToList();
 
             if (gatherList.Count != 0)
             {
@@ -221,7 +208,6 @@ namespace MonsterLootHunter.Clients
                 return AetherialReduction(gatherList);
             }
 
-            var gatherableInfo = gatherHeader.NextSibling.NextSibling;
             return gatherableInfo.Name != "table" ? Gathered(gatherableInfo) : [];
 
             IEnumerable<LootDrops> Gathered(HtmlNode gatheredNode)
@@ -284,6 +270,35 @@ namespace MonsterLootHunter.Clients
                        MobFlag = flagParsed.Count == 2 ? $"({flagParsed[0].Value},{flagParsed[1].Value})" : string.Empty,
                        MobLevel = columns.TryGet(nodes => nodes[2].ChildNodes[0].InnerText).Replace("\n", ""),
                    };
+        }
+
+        // Headings are rendered as <div class="mw-heading"><h3 id="X">, older pages as <h3><span id="X">
+        private static HtmlNode? FindSection(HtmlNode root, params string[] ids)
+        {
+            foreach (var id in ids)
+            {
+                var heading = root.QuerySelector($"h3#{id}") ?? root.QuerySelector($"span#{id}")?.ParentNode;
+                if (heading is null)
+                    continue;
+
+                return heading.ParentNode is { Name: "div" } wrapper && wrapper.HasClass("mw-heading") ? wrapper : heading;
+            }
+
+            return null;
+        }
+
+        private static HtmlNode? NextElement(HtmlNode? node)
+        {
+            var next = node?.NextSibling;
+            while (next is not null && next.NodeType != HtmlNodeType.Element)
+                next = next.NextSibling;
+            return next;
+        }
+
+        private static List<HtmlNode>? GetSectionList(HtmlNode root, params string[] ids)
+        {
+            var content = NextElement(FindSection(root, ids));
+            return content?.Name == "ul" ? content.ChildNodes.Where(n => n.Name == "li").ToList() : null;
         }
     }
 }

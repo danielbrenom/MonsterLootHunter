@@ -5,7 +5,8 @@ namespace MonsterLootHunter.Data;
 [Serializable]
 public class StoredLootData
 {
-    public string StoredDataVersion = "1.5.24.7";
+    public const string CurrentVersion = "1.7.24.7";
+    public string StoredDataVersion = CurrentVersion;
     public Dictionary<string, LootData> StoredData = new();
     public Dictionary<uint, string> NormalizedNames = new();
 

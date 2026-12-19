@@ -49,7 +49,7 @@ public class ItemFetchService(Configuration configuration, GarlandClient garland
     public void LoadStoredLootData()
     {
         var persistedData = fileUtils.LoadPersistentDataFromFile<StoredLootData>(StoredFileName);
-        _storedLootData = persistedData;
+        _storedLootData = persistedData.StoredDataVersion == StoredLootData.CurrentVersion ? persistedData : new StoredLootData();
     }
 
     public void SaveStoredLootData() => fileUtils.PersistDataOnFile(StoredFileName, _storedLootData);
